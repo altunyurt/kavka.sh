@@ -1,4 +1,4 @@
-# kavkash
+# kavka.sh
 
 An Atuin-inspired shell history engine built entirely with SQLite3,
 socat, fzf, and POSIX shell scripts.
