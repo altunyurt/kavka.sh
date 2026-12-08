@@ -42,7 +42,7 @@ RUN apt-get update \
 # build time, so the import prompt is answered "no" — the entrypoint
 # imports the copied histories at container start. bash -o pipefail: a
 # dead curl must fail the build, not look like an empty install.
-RUN bash -o pipefail -c 'export KAVKASH_NO_SYSTEMD=1 KAVKASH_IMPORT=0; curl -fsSL https://raw.githubusercontent.com/altunyurt/kavkash/main/install.sh | dash'
+RUN bash -o pipefail -c 'export KAVKASH_NO_SYSTEMD=1 KAVKASH_IMPORT=0; curl -fsSL https://raw.githubusercontent.com/altunyurt/kavka.sh/main/install.sh | dash'
 
 # Container runs as root, but debian doesn't set USER; pin it.
 ENV USER=root

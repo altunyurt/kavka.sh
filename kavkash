@@ -123,7 +123,7 @@ kavkash update — update to the latest release
 usage: kavkash update
 
 Compares the installed version against the latest release tag on GitHub
-(KAVKASH_REPO, default altunyurt/kavkash) and returns early — "already
+(KAVKASH_REPO, default altunyurt/kavka.sh) and returns early — "already
 up to date" — when they match. Otherwise fetches the installer and runs
 it: the latest release is downloaded, checksum-verified, and installed
 over this one. Offers a re-import.
@@ -276,7 +276,7 @@ kav_cmd_import() {
 }
 
 kav_cmd_update() {
-    repo="${KAVKASH_REPO:-altunyurt/kavkash}"
+    repo="${KAVKASH_REPO:-altunyurt/kavka.sh}"
     url="https://raw.githubusercontent.com/$repo/main/install.sh"
     current=$(cat "$KAV_DATA_HOME/VERSION" 2> /dev/null || printf unknown)
     kav_have curl || kav_die 'update: curl is required (or run the installer manually: see README)'

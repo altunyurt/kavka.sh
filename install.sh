@@ -3,10 +3,10 @@
 # installs it into ${XDG_DATA_HOME:-~/.local/share}/kavkash.
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/altunyurt/kavkash/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/altunyurt/kavka.sh/main/install.sh | sh
 #
 # Overrides:
-#   KAVKASH_REPO=owner/repo     repository (default: altunyurt/kavkash)
+#   KAVKASH_REPO=owner/repo     repository (default: altunyurt/kavka.sh)
 #   KAVKASH_BRANCH=branch       fallback branch when no stable release exists
 #   KAVKASH_TARBALL_URL=url     skip release resolution, download this tarball
 #   KAVKASH_TARBALL_SHA256=x    expected sha256 of KAVKASH_TARBALL_URL
@@ -468,7 +468,7 @@ print_summary() {
 }
 
 main() {
-    KAVKASH_REPO="${KAVKASH_REPO:-altunyurt/kavkash}"
+    KAVKASH_REPO="${KAVKASH_REPO:-altunyurt/kavka.sh}"
     KAVKASH_BRANCH="${KAVKASH_BRANCH:-main}"
     KAVKASH_SKIP_VERIFY="${KAVKASH_SKIP_VERIFY:-0}"
     KAVKASH_NO_SYSTEMD="${KAVKASH_NO_SYSTEMD:-0}"

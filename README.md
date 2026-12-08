@@ -6,7 +6,7 @@ socat, fzf, and POSIX shell scripts.
 ## Install
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/altunyurt/kavkash/main/install.sh | dash
+curl -fsSL https://raw.githubusercontent.com/altunyurt/kavka.sh/main/install.sh | dash
 ```
 
 Installs to `${XDG_DATA_HOME:-~/.local/share}/kavkash`, puts `kavkash` on
@@ -31,7 +31,7 @@ docker stop kavkash-demo
 `demo.sh` is self-contained and also works piped from the repo:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/altunyurt/kavkash/main/demo.sh | dash
+curl -fsSL https://raw.githubusercontent.com/altunyurt/kavka.sh/main/demo.sh | dash
 ```
 
 `PERSIST=1 ./demo.sh` keeps `history.db` across restarts.
