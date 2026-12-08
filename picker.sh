@@ -1,9 +1,13 @@
 #!/bin/sh
 # picker.sh - scope helper for the fzf history picker.
-#   load COUNT [SCOPE_FILE]      query.sh for the whole distinct set;
+#   load COUNT [SCOPE_FILE [QUERY]]
+#                                query.sh for the whole distinct set;
 #                                target of reload-sync (start + every
-#                                scope switch). CWD/SESSION come from
-#                                SCOPE_FILE (two lines; missing = global).
+#                                scope switch) and the per-keystroke
+#                                change:reload. QUERY ranks the exact
+#                                match first (empty = newest-first).
+#                                CWD/SESSION come from SCOPE_FILE (two
+#                                lines; missing = global).
 #   switch SCOPE_FILE CWD SESSION PROMPT COUNT
 #                                F6/F7/F8 target: rewrite SCOPE_FILE,
 #                                print change-prompt+reload-sync.
@@ -18,6 +22,7 @@ case "$mode" in
     load)
         count=$2
         scope_file=${3:-}
+        query=${4:-}
         ;;
     switch)
         scope_file=$2
@@ -26,8 +31,9 @@ case "$mode" in
         prompt=$5
         count=$6
         # The new scope is applied before the reload below reads it.
+        # {q} is fzf's current query: the reload re-ranks for it too.
         printf '%s\n%s\n' "$cwd" "$session" > "$scope_file"
-        printf 'change-prompt(%s> )+reload-sync:%s/picker.sh load %s %s\n' \
+        printf 'change-prompt(%s> )+reload-sync:%s/picker.sh load %s %s {q}\n' \
             "$prompt" "$SCRIPT_DIR" "$count" "$scope_file"
         exit 0
         ;;
@@ -50,4 +56,4 @@ if [ -n "$scope_file" ] && [ -r "$scope_file" ]; then
     exec 3<&-
 fi
 
-exec "$SCRIPT_DIR/query.sh" "$count" "" "$cwd" "$session"
+exec "$SCRIPT_DIR/query.sh" "$count" rank "$query" "$cwd" "$session"

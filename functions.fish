@@ -65,26 +65,25 @@ function _hist_picker
     # "key\n<cmd>". Items are "dur ✓/✗ age\x1fcommand\x1fid" (see
     # picker.sh) — --with-nth 1,2 shows the metadata + command, --nth 2
     # matches only the command, --accept-nth 2 returns it verbatim.
-    # Sorting stays ON: the relevance score puts an exact full-line match
-    # above fuzzy matches (so an older exact command is not buried under
-    # newer fuzzy ones), and --tiebreak=length,index keeps the exact match
-    # first on ties while preserving newest-first input order for
-    # equal-length matches. An empty query has no scores, so the initial
-    # list stays newest-first.
-    # change:first — typing resets the highlight to the topmost match;
+    # Sorting stays OFF (--no-sort): the list order is the server's —
+    # newest first, with the row exactly equal to the query promoted to
+    # the top by the `rank` query. change:reload re-ranks on every
+    # keystroke (async; fzf still filters in memory, so fuzzy matching
+    # is untouched). change:first — typing resets the highlight to the
+    # topmost match;
     # without it fzf keeps the cursor index where Up/Down left it, so a
     # new query silently skips the matches above that line.
     set -l picked
     fzf --height 15 --sync --highlight-line \
-        --tiebreak=length,index \
+        --no-sort \
         --prompt "$prompt" --query "$init_q" --read0 --print0 \
         --delimiter "\x1f" --nth 2 --with-nth 1,2 --accept-nth 2 \
         --header "$header" \
         --border \
         --border-label "kavkash v$_hist_version" \
-        --bind 'change:first' \
-        --bind "start:reload-sync:$picker load $count $scope_file" \
-        --bind "shift-delete:execute-silent($_HIST_SCRIPT_DIR/delete.sh {3})+reload-sync:$picker load $count $scope_file" \
+        --bind "change:first+reload:$picker load $count $scope_file {q}" \
+        --bind "start:reload-sync:$picker load $count $scope_file {q}" \
+        --bind "shift-delete:execute-silent($_HIST_SCRIPT_DIR/delete.sh {3})+reload-sync:$picker load $count $scope_file {q}" \
         --bind "f6:transform:$picker switch $scope_file '' '' all $count" \
         --bind "f7:transform:$picker switch $scope_file '$PWD' '' dir $count" \
         --bind "f8:transform:$picker switch $scope_file '' '$_hist_sess' sess $count" \
@@ -156,7 +155,7 @@ function _hist_step_up
     if test $_kav_step_idx -ge (count $_kav_step_cache)
         test $_kav_step_eof -eq 1; and return 0
         set -l _kav_tmp (mktemp)
-        "$_HIST_SCRIPT_DIR/query.sh" 50 "$_kav_step_prefix" "" "" $_kav_step_idx \
+        "$_HIST_SCRIPT_DIR/query.sh" 50 search "$_kav_step_prefix" "" "" $_kav_step_idx \
             | awk 'BEGIN { RS = ORS = "\0" } { i = index($0, "\037"); if (i) $0 = substr($0, i + 1); i = index($0, "\037"); if (i) $0 = substr($0, 1, i - 1); print }' >$_kav_tmp
         set -l _kav_have (count $_kav_step_cache)
         while read -z _kav_item

@@ -126,25 +126,24 @@ _hist_picker() {
     # "key\n<cmd>". Items are "dur ✓/✗ age\x1fcommand\x1fid" (see
     # picker.sh) — --with-nth 1,2 shows the metadata + command, --nth 2
     # matches only the command, --accept-nth 2 returns it verbatim.
-    # Sorting stays ON: fzf's relevance score ranks an exact full-line
-    # match above fuzzy matches, so an older exact command is not buried
-    # under newer fuzzy ones. --tiebreak=length,index keeps the exact
-    # match first on tied scores (it is the shortest possible match) and
-    # falls back to input order (newest first) for equal-length matches.
-    # An empty query has no scores, so the initial list keeps newest-first.
-    # change:first — typing resets the highlight to the topmost match;
+    # Sorting stays OFF (--no-sort): the list order is the server's —
+    # newest first, with the row exactly equal to the query promoted to
+    # the top by the `rank` query. change:reload re-ranks on every
+    # keystroke (async; fzf still filters in memory, so fuzzy matching
+    # is untouched). change:first — typing resets the highlight to the
+    # topmost match;
     # without it fzf keeps the cursor index where Up/Down left it, so a
     # new query silently skips the matches above that line.
     picked=$(fzf --height 15 --sync --highlight-line \
-        --tiebreak=length,index \
+        --no-sort \
         --prompt "$prompt" --query "$init_q" --read0 --print0 \
         --delimiter $'\x1f' --nth 2 --with-nth 1,2 --accept-nth 2 \
         --header "$header" \
         --border \
         --border-label "kavkash v$_hist_version" \
-        --bind 'change:first' \
-        --bind "start:reload-sync:$picker load $count $scope_file" \
-        --bind "shift-delete:execute-silent($_SCRIPT_DIR/delete.sh {3})+reload-sync:$picker load $count $scope_file" \
+        --bind "change:first+reload:$picker load $count $scope_file {q}" \
+        --bind "start:reload-sync:$picker load $count $scope_file {q}" \
+        --bind "shift-delete:execute-silent($_SCRIPT_DIR/delete.sh {3})+reload-sync:$picker load $count $scope_file {q}" \
         --bind "f6:transform:$picker switch $scope_file '' '' all $count" \
         --bind "f7:transform:$picker switch $scope_file '$PWD' '' dir $count" \
         --bind "f8:transform:$picker switch $scope_file '' '$_hist_sess' sess $count" \
@@ -270,7 +269,7 @@ _hist_step_up() {
             _hist_item=${_hist_item#*$'\x1f'}    # drop the "dur ✓/✗ age" lead field
             _hist_item=${_hist_item%%$'\x1f'*}   # cut the trailing \x1fid
             _hist_batch+=("$_hist_item")
-        done < <("$_SCRIPT_DIR/query.sh" "$_hist_step_batch" "$_hist_step_prefix" "" "" "$_hist_step_idx")
+        done < <("$_SCRIPT_DIR/query.sh" "$_hist_step_batch" search "$_hist_step_prefix" "" "" "$_hist_step_idx")
         if ((${#_hist_batch[@]} == 0)); then
             _hist_step_eof=1
             return 0 # history exhausted — stay put

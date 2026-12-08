@@ -85,10 +85,11 @@ ns_send() { # ns_send TYPE FIELD...
 }
 
 # Q helpers: rows as lines, payload stripped to the bare command
-# (lead "dur ✓/✗ age" field and trailing id cut at \x1f).
-q_rows() { # q_rows COUNT [QUERY [CWD [SESSION [OFFSET]]]]
-    "$KAVKASH_DIR/query.sh" "$@" | tr '\0' '\n' | sed 's/^[^\x1f]*\x1f//; s/\x1f.*//'
+# (lead "dur ✓/✗ age" field and trailing id cut at \x1f). ACTION
+# defaults to search; rank reorders only (see processor.sh Q).
+q_rows() { # q_rows COUNT [QUERY [CWD [SESSION [OFFSET [ACTION]]]]]
+    "$KAVKASH_DIR/query.sh" "$1" "${7:-search}" "$2" "$3" "$4" "$5" "$6" | tr '\0' '\n' | sed 's/^[^\x1f]*\x1f//; s/\x1f.*//'
 }
 q_raw() { # q_raw COUNT [QUERY [...]] — unstripped rows for payload asserts
-    "$KAVKASH_DIR/query.sh" "$@" | tr '\0' '\n'
+    "$KAVKASH_DIR/query.sh" "$1" "${7:-search}" "$2" "$3" "$4" "$5" "$6" | tr '\0' '\n'
 }

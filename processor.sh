@@ -11,10 +11,12 @@ _SCRIPT_DIR=$(dirname -- "$(realpath -- "$0")")
 #                           update (precmd; the optional command pins
 #                           the update to the right row when the id was
 #                           bumped on a collision)
-#   Q search query count cwd session
+#   Q action query count cwd session
 #                           query -> NUL-separated rows; cwd/session scope
 #                           BEFORE the LIMIT. cwd matches the dir +
-#                           subtree; "/" is a no-op.
+#                           subtree; "/" is a no-op. action=search: query
+#                           is an anchored prefix filter; action=rank:
+#                           query only reorders (exact match first).
 # Rows carry raw command text — multi-line commands pass through intact;
 # only 0x1E/0x1F (sqlite3 -ascii hazards) and \r are stripped. NUL
 # framing is safe: command text can never contain NUL.
@@ -152,9 +154,12 @@ case "$TYPE" in
         ;;
     Q)
         # Query: newest `count` DISTINCT commands matching the scope at
-        # `offset`, NUL-framed rows. QUERY is an anchored prefix filter
-        # (empty = no filter — the picker sends an empty query and fzf
-        # filters client-side). cwd/session scope applies BEFORE the LIMIT.
+        # `offset`, NUL-framed rows. search: QUERY is an anchored prefix
+        # filter (the picker sends it empty and fzf filters client-side);
+        # rank: QUERY only reorders — the row whose command equals QUERY
+        # (NOCASE, so ASCII case variants promote too) moves to the top,
+        # everything else keeps newest-first. cwd/session scope applies
+        # BEFORE the LIMIT.
         action="$1"
         query="$2"
         count="$3"
@@ -165,7 +170,7 @@ case "$TYPE" in
         [ "$count" = "0" ] && count=-1   # 0 = all rows (SQLite LIMIT -1)
         case "$offset" in '' | *[!0-9]*) offset=0 ;; esac
         case "$action" in
-            search) ;;
+            search | rank) ;;
             *) exit 0 ;;
         esac
         where=""
@@ -178,17 +183,22 @@ case "$TYPE" in
             ss=$(kav_sql_quote "$session")
             where="${where:+$where AND }session = '$ss'"
         fi
-        if [ -n "$query" ]; then
+        if [ "$action" = "search" ] && [ -n "$query" ]; then
             # Anchored prefix match, case-insensitive (NOCASE). substr
             # avoids LIKE wildcards: % and _ in the prefix are literal.
             q=$(kav_sql_quote "$query")
             where="${where:+$where AND }substr(command,1,length('$q')) = '$q' COLLATE NOCASE"
         fi
+        order=""
+        if [ "$action" = "rank" ] && [ -n "$query" ]; then
+            q=$(kav_sql_quote "$query")
+            order="(h.command = '$q' COLLATE NOCASE) DESC, "
+        fi
         # Dedup: the self-join picks each distinct command's newest row
         # (MAX(id)) within the scope, so the payload carries that last
         # run's exit code and duration — formatted as metadata in the awk
         # below. Consecutive repeats were already collapsed at save time.
-        sql="SELECT REPLACE(REPLACE(REPLACE(h.command, char(30), ''), char(31), ''), char(13), '') || char(31) || h.id || char(31) || h.exit_code || char(31) || h.duration_ms FROM history h JOIN (SELECT command, MAX(id) AS mid FROM history${where:+ WHERE $where} GROUP BY command) m ON h.id = m.mid ORDER BY h.id DESC LIMIT $count OFFSET $offset;"
+        sql="SELECT REPLACE(REPLACE(REPLACE(h.command, char(30), ''), char(31), ''), char(13), '') || char(31) || h.id || char(31) || h.exit_code || char(31) || h.duration_ms FROM history h JOIN (SELECT command, MAX(id) AS mid FROM history${where:+ WHERE $where} GROUP BY command) m ON h.id = m.mid ORDER BY ${order}h.id DESC LIMIT $count OFFSET $offset;"
 
         # sqlite3 -ascii (0x1E rows / 0x1F cols); the SELECT already
         # stripped those hazards. Rows are rejoined with 0x1E via ORS and

@@ -162,6 +162,31 @@ ns_send W "under_score" "$PWD" 2000000000000000005 "s1"
 sleep 0.2
 t_eq "under_score" "$(q_rows 10 'under_s')" "underscore is not a wildcard"
 
+# --- Q: rank — exact match first, each group newest-first, no filter ---
+ns_send W "rankbeta" "$PWD" 4000000000000000001 "s1"
+sleep 0.1
+ns_send W "rankbeta --short" "$PWD" 4000000000000000002 "s1"
+sleep 0.1
+ns_send W "rankbeta --long" "$PWD" 4000000000000000003 "s1"
+sleep 0.1
+ns_send W "rank gamma" "$PWD" 4000000000000000004 "s1"
+sleep 0.2
+t_begin "Q: rank promotes the exact match above newer fuzzy rows"
+rows=$(q_rows 10 rankbeta '' '' '' '' rank)
+t_eq "rankbeta" "$(printf '%s\n' "$rows" | sed -n '1p')" "exact match is first"
+t_begin "Q: rank keeps the rest newest-first"
+# rank does not filter: the fuzzy group is the whole remaining set in
+# date order (fzf filters client-side).
+t_eq "rank gamma" "$(printf '%s\n' "$rows" | sed -n '2p')" "newest non-exact row is second"
+t_eq "rankbeta --long" "$(printf '%s\n' "$rows" | sed -n '3p')" "next row is newest rankbeta fuzzy"
+t_eq "rankbeta --short" "$(printf '%s\n' "$rows" | sed -n '4p')" "older fuzzy row is fourth"
+t_begin "Q: rank does not filter (fuzzy rows still present)"
+t_eq "3" "$(printf '%s\n' "$rows" | grep -c rankbeta)" "rank returns prefix AND non-prefix matches"
+t_begin "Q: rank is case-insensitive"
+t_eq "rankbeta" "$(q_rows 10 RANKBETA '' '' '' '' rank | sed -n '1p')" "NOCASE promotion"
+t_begin "Q: rank with empty query is plain newest-first"
+t_eq "rank gamma" "$(q_rows 10 '' '' '' '' '' rank | sed -n '1p')" "no promotion without a query"
+
 # --- Q: scope ---
 t_begin "Q: cwd scope matches dir + subtree"
 ns_send W "scoped cmd" "/tmp/kavsub" 2000000000000000006 "s1"
