@@ -126,10 +126,17 @@ _hist_picker() {
     # "key\n<cmd>". Items are "dur ✓/✗ age\x1fcommand\x1fid" (see
     # picker.sh) — --with-nth 1,2 shows the metadata + command, --nth 2
     # matches only the command, --accept-nth 2 returns it verbatim.
-    # change:first — typing resets the highlight to the topmost (newest)
-    # match; without it fzf keeps the cursor index where Up/Down left it,
-    # so a new query silently skips the matches above that line.
-    picked=$(fzf --height 15 --no-sort --sync --highlight-line \
+    # Sorting stays ON: fzf's relevance score ranks an exact full-line
+    # match above fuzzy matches, so an older exact command is not buried
+    # under newer fuzzy ones. --tiebreak=length,index keeps the exact
+    # match first on tied scores (it is the shortest possible match) and
+    # falls back to input order (newest first) for equal-length matches.
+    # An empty query has no scores, so the initial list keeps newest-first.
+    # change:first — typing resets the highlight to the topmost match;
+    # without it fzf keeps the cursor index where Up/Down left it, so a
+    # new query silently skips the matches above that line.
+    picked=$(fzf --height 15 --sync --highlight-line \
+        --tiebreak=length,index \
         --prompt "$prompt" --query "$init_q" --read0 --print0 \
         --delimiter $'\x1f' --nth 2 --with-nth 1,2 --accept-nth 2 \
         --header "$header" \
