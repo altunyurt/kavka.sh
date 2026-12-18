@@ -23,15 +23,18 @@ the installer's header):
 ```sh
 ./demo.sh                  # builds a container with the app + YOUR shell
                            # histories copied in; runs the daemon
+./demo.sh --atuin          # same, plus atuin history: the host dumps it
+                           # (no atuin binary or key enters the container)
 
 docker exec -it kavkash-demo bash    # or: fish / zsh
 docker stop kavkash-demo
 ```
 
-`demo.sh` is self-contained and also works piped from the repo:
+`demo.sh` is self-contained and also works piped from the repo (pass the
+flag through `dash -s --`):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/altunyurt/kavka.sh/main/demo.sh | dash
+curl -fsSL https://raw.githubusercontent.com/altunyurt/kavka.sh/main/demo.sh | dash -s -- --atuin
 ```
 
 `PERSIST=1 ./demo.sh` keeps `history.db` across restarts.

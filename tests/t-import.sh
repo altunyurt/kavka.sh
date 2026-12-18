@@ -32,4 +32,21 @@ t_eq "1" "$(kav_db "$KAV_DB_FILE" "SELECT count(*) FROM history WHERE command='e
 t_eq "0" "$(kav_db "$KAV_DB_FILE" "SELECT count(*) FROM history WHERE command='echo fish hidden';")" "leading space skipped"
 t_eq "0" "$(kav_db "$KAV_DB_FILE" "SELECT count(*) FROM history WHERE command='# fish comment';")" "# comment skipped"
 
+# atuin dump-file fixture: a host-side dump in the record format
+# `atuin history list -f '{time}|{directory}|{duration}|{exit}|{command}'`
+# (demo.sh ships such a file into the container).
+printf '2024-01-01 12:00:00|/tmp|500ms|0|echo atuin one\n' > "$SANDBOX/atuin.dump"
+t_begin "import: --atuin-file imports metadata (cwd/duration/exit)"
+t_rc 0 "import --atuin-file" "$KAVKASH_DIR/import.sh" --atuin-file "$SANDBOX/atuin.dump"
+t_eq "1" "$(kav_db "$KAV_DB_FILE" "SELECT count(*) FROM history WHERE command='echo atuin one';")" "atuin record imported"
+t_eq "/tmp" "$(kav_db "$KAV_DB_FILE" "SELECT cwd FROM history WHERE command='echo atuin one';")" "cwd preserved"
+t_eq "500" "$(kav_db "$KAV_DB_FILE" "SELECT duration_ms FROM history WHERE command='echo atuin one';")" "duration preserved"
+t_eq "0" "$(kav_db "$KAV_DB_FILE" "SELECT exit_code FROM history WHERE command='echo atuin one';")" "exit code preserved"
+
+t_begin "import: --atuin-file without a path errors"
+t_rc 2 "--atuin-file no arg" "$KAVKASH_DIR/import.sh" --atuin-file
+
+t_begin "import: --atuin-file on a missing file imports nothing, exits 0"
+t_rc 0 "--atuin-file missing" "$KAVKASH_DIR/import.sh" --atuin-file "$SANDBOX/does-not-exist.dump"
+
 t_summary

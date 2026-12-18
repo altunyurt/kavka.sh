@@ -227,9 +227,40 @@ import_fish() {
     [ -n "$cmd" ] && emit "$ts" "$cmd"
 }
 
-import_atuin() {
-    counter=0
+# Shared parser: atuin CLI record file -> ENTRIES frames. $1 is a file
+# of '...|...' records, NUL- or newline-separated (the CLI's --print0
+# output, or a host-side dump of the same format — demo.sh dumps the
+# store on the host and ships the file, so the container needs no atuin
+# binary or key). atuin {time} is LOCAL wall-clock; subtract the per-day
+# local UTC offset from the UTC-interpreted epoch. Without GNU date,
+# fall back to one constant offset.
+atuin_parse_file() {
     PSEUDO_BASE=2000000000
+    if [ ! -f "$1" ] || [ ! -s "$1" ]; then
+        echo "atuin: no records in $1" >&2
+        return 0
+    fi
+    echo "reading atuin history from $1" >&2
+    DAYS=$(mktemp "$tmpdir/kavkash-atuin-days.XXXXXX")
+    OFFS=$(mktemp "$tmpdir/kavkash-atuin-offs.XXXXXX")
+    tr '\0' '\n' < "$1" | grep -oE '^[0-9]{4}-[0-9]{2}-[0-9]{2}' | sort -u > "$DAYS"
+    if [ -s "$DAYS" ]; then
+        ok=1
+        while IFS= read -r d; do
+            off=$(date -d "$d 12:00:00" +%z 2>/dev/null) || { ok=0; break; }
+            printf '%s %s\n' "$d" "$off"
+        done < "$DAYS" > "$OFFS"
+        if [ "$ok" = 0 ]; then
+            off=$(date +%z 2>/dev/null)
+            while IFS= read -r d; do printf '%s %s\n' "$d" "$off"; done < "$DAYS" > "$OFFS"
+        fi
+    fi
+    # Single awk pass (a per-record shell loop took ~16 s per 40k).
+    tr '\0' '\n' < "$1" \
+        | awk -v PSEUDO="$PSEUDO_BASE" -v OFFMAP="$OFFS" -f "$ATUINPARSE" >> "$ENTRIES"
+}
+
+import_atuin() {
     if ! kav_have atuin; then
         echo "skipping atuin: CLI not found (it resolves the store and decrypts v18+ stores)" >&2
         return 0
@@ -241,31 +272,18 @@ import_atuin() {
     # records.db) and the CLI resolves the real db path and key itself.
     if atuin history list -r false -f '{time}|{directory}|{duration}|{exit}|{command}' --print0 > "$ATUINOUT" 2> /dev/null; then
         [ -s "$ATUINOUT" ] || return 0   # empty store
-        # atuin {time} is LOCAL wall-clock; subtract the per-day local
-        # UTC offset from the UTC-interpreted epoch. Without GNU date,
-        # fall back to one constant offset.
-        DAYS=$(mktemp "$tmpdir/kavkash-atuin-days.XXXXXX")
-        OFFS=$(mktemp "$tmpdir/kavkash-atuin-offs.XXXXXX")
-        tr '\0' '\n' < "$ATUINOUT" | grep -oE '^[0-9]{4}-[0-9]{2}-[0-9]{2}' | sort -u > "$DAYS"
-        if [ -s "$DAYS" ]; then
-            ok=1
-            while IFS= read -r d; do
-                off=$(date -d "$d 12:00:00" +%z 2>/dev/null) || { ok=0; break; }
-                printf '%s %s\n' "$d" "$off"
-            done < "$DAYS" > "$OFFS"
-            if [ "$ok" = 0 ]; then
-                off=$(date +%z 2>/dev/null)
-                while IFS= read -r d; do printf '%s %s\n' "$d" "$off"; done < "$DAYS" > "$OFFS"
-            fi
-        fi
-        # Single awk pass (a per-record shell loop took ~16 s per 40k).
-        tr '\0' '\n' < "$ATUINOUT" \
-            | awk -v PSEUDO="$PSEUDO_BASE" -v OFFMAP="$OFFS" -f "$ATUINPARSE" >> "$ENTRIES"
+        atuin_parse_file "$ATUINOUT"
         rm -f "$ATUINOUT"
         return 0
     fi
     rm -f "$ATUINOUT"
     echo "atuin: CLI failed to read the store" >&2
+}
+
+# demo.sh's path: the host dumps its atuin history into the image and
+# the container's entrypoint imports the file with this.
+import_atuin_file() {
+    atuin_parse_file "$1"
 }
 
 # --- source selection (no flags == --help; install.sh passes --all) --------
@@ -283,6 +301,10 @@ selected explicitly; with no options this help is printed.
                       store layout varies by version and v18+ stores are
                       PASETO-encrypted, so the CLI is the only stable
                       reader — it resolves the store and key itself)
+      --atuin-file F  import atuin history from a dump file F made by
+                      `atuin history list -f '{time}|{directory}|{duration}|{exit}|{command}'`
+                      (demo.sh's path: the host dumps its store into the
+                      image, so the container needs no atuin binary or key)
       --all           shorthand for -b -z -f --atuin
   -h, --help          show this help and exit
 
@@ -291,13 +313,20 @@ Idempotent: re-running imports nothing new. Rows deduplicate on
 EOF
 }
 
-want_bash=0; want_zsh=0; want_fish=0; want_atuin=0
-for a in "$@"; do
+want_bash=0; want_zsh=0; want_fish=0; want_atuin=0; atuin_file=""
+while [ "$#" -gt 0 ]; do
+    a=$1
+    shift
     case "$a" in
         -b | --bash)        want_bash=1 ;;
         -z | --zsh)         want_zsh=1 ;;
         -f | --fish)        want_fish=1 ;;
         --atuin)            want_atuin=1 ;;
+        --atuin-file)       atuin_file=${1-}
+                            [ -n "$atuin_file" ] || { echo "import.sh: --atuin-file needs a path" >&2; exit 2; }
+                            shift ;;
+        --atuin-file=*)     atuin_file=${a#--atuin-file=}
+                            [ -n "$atuin_file" ] || { echo "import.sh: --atuin-file needs a path" >&2; exit 2; } ;;
         --atuin=*)
             echo "import.sh: --atuin=PATH was removed — atuin history is read via the atuin CLI" >&2
             exit 2
@@ -307,12 +336,13 @@ for a in "$@"; do
         *) echo "import.sh: unknown option: $a" >&2; usage >&2; exit 2 ;;
     esac
 done
-[ "$want_bash$want_zsh$want_fish$want_atuin" = "0000" ] && { usage; exit 0; }
+[ "$want_bash$want_zsh$want_fish$want_atuin" = "0000" ] && [ -z "$atuin_file" ] && { usage; exit 0; }
 
 [ "$want_bash" = 1 ] && import_bash
 [ "$want_zsh" = 1 ] && import_zsh
 [ "$want_fish" = 1 ] && import_fish
 [ "$want_atuin" = 1 ] && import_atuin
+[ -n "$atuin_file" ] && import_atuin_file "$atuin_file"
 
 [ -s "$ENTRIES" ] || { echo "nothing to import (no history found)"; exit 0; }
 total=$(tr -cd '\036' < "$ENTRIES" | wc -c)
@@ -396,7 +426,7 @@ function inc(s,   i, d, c, out) {
     # keeps the re-import stable when the atuin enrichment changed a
     # row's cwd. INSERT OR IGNORE: belt for a pathological map collision
     # (e.g. a command containing the field separator).
-    printf "INSERT OR IGNORE INTO history (id, command, cwd, exit_code, duration_ms) SELECT %s, '%s', '%s', %s, %s WHERE NOT EXISTS (SELECT 1 FROM history WHERE id=%s);\n", ts, cmd, cwd, dur, exitc, ts
+    printf "INSERT OR IGNORE INTO history (id, command, cwd, exit_code, duration_ms) SELECT %s, '%s', '%s', %s, %s WHERE NOT EXISTS (SELECT 1 FROM history WHERE id=%s);\n", ts, cmd, cwd, exitc, dur, ts
 }
 EOF
 

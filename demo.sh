@@ -1,15 +1,19 @@
 #!/bin/sh
 # demo.sh — build and run a kavkash demo container with YOUR shell
 # histories COPIED into the image (nothing installed on the host); the
-# atuin store and key are mounted read-only instead.
+# atuin history is dumped by the HOST's atuin into a plaintext file and
+# imported at container start — the container needs no atuin binary,
+# store, or key.
 #
 # Single self-contained file: the Dockerfile and entrypoint are embedded
 # below and generated into a temp build context at run time, so it works
 # from anywhere — including piped straight from the repo, like install.sh.
 #
 # Usage:
-#   ./demo.sh                 build + run the demo daemon container
-#   PERSIST=1 ./demo.sh       keep history.db across container restarts
+#   ./demo.sh [--atuin]      build + run the demo daemon container;
+#                            --atuin also imports atuin history (the host
+#                            dumps it; same as ATUIN=1)
+#   PERSIST=1 ./demo.sh      keep history.db across container restarts
 #   IMAGE=... NAME=... ./demo.sh   overrides
 
 set -eu
@@ -17,6 +21,13 @@ set -eu
 IMAGE=${IMAGE:-kavkash:demo}
 NAME=${NAME:-kavkash-demo}
 PERSIST=${PERSIST:-0}
+
+for a in "$@"; do
+    case "$a" in
+        --atuin) ATUIN=1 ;;
+        *) echo "demo.sh: unknown option: $a (only --atuin)" >&2; exit 2 ;;
+    esac
+done
 
 command -v docker > /dev/null 2>&1 || { echo "demo.sh: docker not found" >&2; exit 1; }
 
@@ -31,11 +42,14 @@ cat > "$stage/Dockerfile" <<'DEOF'
 FROM debian:13-slim
 
 # ca-certificates: absent from slim, curl needs it for TLS.
-# atuin is NOT apt-installed: demo.sh bakes the host's exact version in
-# (see the atuin section) so the store's schema version always matches.
+# tzdata: so ENV TZ (the host's zone, appended by demo.sh below) resolves;
+# atuin {time} is host-local wall-clock and import.sh's offset math uses
+# the container's date(1), so the zones must match.
+# atuin is NOT installed: the host dumps its history into the image (see
+# the atuin section of demo.sh) — no binary, store, or key in here.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-        bash zsh fish socat sqlite3 mawk fzf curl ca-certificates \
+        bash zsh fish socat sqlite3 mawk fzf curl ca-certificates tzdata \
  && rm -rf /var/lib/apt/lists/*
 
 # The documented one-liner, piped to dash. No systemd and no histories at
@@ -65,6 +79,21 @@ ENTRYPOINT ["/usr/local/bin/kavkash-entrypoint"]
 CMD ["bash"]
 DEOF
 
+# Host TZ into the container (see the tzdata note in the Dockerfile).
+# Unreadable /etc/timezone and no zoneinfo /etc/localtime symlink -> no
+# ENV line -> UTC, the old behavior.
+host_tz=""
+if [ -f /etc/timezone ]; then
+    host_tz=$(cat /etc/timezone)
+elif [ -L /etc/localtime ]; then
+    t=$(readlink /etc/localtime)
+    case "$t" in *zoneinfo/*) host_tz=${t##*zoneinfo/} ;; esac
+fi
+case "$host_tz" in
+    '' | *[!A-Za-z0-9_+./-]*) host_tz="" ;;
+esac
+[ -n "$host_tz" ] && printf 'ENV TZ=%s\n' "$host_tz" >> "$stage/Dockerfile"
+
 # --- container entrypoint: import histories, then start the daemon ------
 cat > "$stage/entrypoint.sh" <<'EEOF'
 #!/bin/sh
@@ -78,7 +107,11 @@ set -eu
 KAV_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/kavkash"
 KAV_SOCK="${XDG_RUNTIME_DIR:-/tmp}/kavkash/history.sock"
 
-"$KAV_DATA_HOME/import.sh" --all
+# -b -z -f, not --all: --all includes --atuin and the container has no
+# atuin CLI — the host's dump (if asked for) is imported below instead.
+"$KAV_DATA_HOME/import.sh" -b -z -f
+[ -f /root/.atuin-history.dump ] \
+    && "$KAV_DATA_HOME/import.sh" --atuin-file /root/.atuin-history.dump
 
 wait_for_daemon() {
     i=0
@@ -113,85 +146,37 @@ add_copy() {
 add_copy "$HOME/.bash_history"                  /root/.bash_history
 add_copy "$HOME/.zsh_history"                   /root/.zsh_history
 add_copy "$HOME/.local/share/fish/fish_history" /root/.local/share/fish/fish_history
+echo "demo.sh: copying $hist_count shell history file(s) into the image"
 
-# --- atuin: store+key mounted ro; exact-version binary baked in ---------
-# Shell histories are copied because the container's shells write to them
-# (taint); atuin records nothing inside the container, so its store can be
-# mounted ro instead — and must be: the key file is a secret, and a copy
-# in a layer is a copy forever (immutable image layers, distribution).
-# The image's atuin must match the HOST's exact version: stores carry a
-# schema version, so a mismatched binary either refuses to open the store
-# (newer) or tries to migrate it (impossible on the ro mount). demo.sh
-# downloads the release binary of the host's `atuin --version` (musl =
-# static, runs anywhere) and copies it in; the store lands at the
-# container's default store path, which that fresh atuin reads
-# (import.sh extracts via `atuin history list`).
-atuin_mounts=""
-if command -v atuin > /dev/null 2>&1; then
-    atuin_db="$HOME/.local/share/atuin/history.db"
-    if [ -f "$HOME/.config/atuin/config.toml" ]; then
-        p=$(sed -n 's/^[[:space:]]*db_path[[:space:]]*=[[:space:]]*"\(.*\)"/\1/p' "$HOME/.config/atuin/config.toml" | head -1)
-        [ -n "$p" ] && atuin_db=$p
-    fi
-    case "$atuin_db" in "~/"*) atuin_db="$HOME/$(printf '%s' "$atuin_db" | sed 's|^~/||')" ;; esac
-    atuin_db=$(printf '%s' "$atuin_db" | sed "s/\$USER/$(id -un)/g")
-    # docker -v splits the spec on ':' and chokes on spaces — refuse such
-    # paths (they come from atuin's config) instead of building a broken
-    # mount.
-    case "$atuin_db" in
-        *[[:space:]:]*)
-            echo "demo.sh: atuin db path contains spaces or ':' — skipping the atuin mount" >&2
-            ;;
-        *)
-            [ -f "$atuin_db" ] && atuin_mounts="-v $atuin_db:/root/.local/share/atuin/history.db:ro"
-            [ -f "$HOME/.local/share/atuin/key" ] \
-                && atuin_mounts="$atuin_mounts -v $HOME/.local/share/atuin/key:/root/.local/share/atuin/key:ro"
-            ;;
-    esac
-
-    ver=$(atuin --version | awk '{print $2}' | sed 's/^v//')
-    case "$(uname -m)" in
-        x86_64)  triple=x86_64-unknown-linux-musl ;;
-        aarch64) triple=aarch64-unknown-linux-musl ;;
-        *) echo "demo.sh: no atuin release for $(uname -m)" >&2; exit 1 ;;
-    esac
-    url=""
-    last_curl=22
-    for u in \
-        "https://github.com/atuinsh/atuin/releases/download/v$ver/atuin-$triple.tar.gz" \
-        "https://github.com/atuinsh/atuin/releases/download/v$ver/atuin-v$ver-$triple.tar.gz"; do
-        if curl -fsSL --max-time 120 "$u" -o "$stage/atuin.tar.gz" 2> /dev/null; then
-            url=$u
-            break
-        fi
-        last_curl=$?   # 22 = HTTP error (404: no such asset); else network
-    done
-    if [ -z "$url" ]; then
-        if [ "$last_curl" = "22" ]; then
-            echo "demo.sh: atuin v$ver release not found (dev build?)" >&2
-        else
-            echo "demo.sh: failed to download atuin v$ver (curl exit $last_curl — network?)" >&2
-        fi
-        exit 1
-    fi
-    sha=$(curl -fsSL --max-time 30 "$url.sha256" 2>/dev/null | awk '{print $1}')
-    if [ -n "$sha" ]; then
-        printf '%s  atuin.tar.gz\n' "$sha" > "$stage/atuin.sha256"
-        ( cd "$stage" && sha256sum -c atuin.sha256 > /dev/null ) \
-            || { echo "demo.sh: atuin v$ver checksum mismatch" >&2; exit 1; }
+# --- atuin: the HOST dumps its history; the image carries the file ----
+# No atuin binary, store, or key inside the container. The host's atuin
+# (the only thing that resolves and decrypts the store) dumps it in
+# import.sh's record format; the entrypoint feeds the file to
+# `import.sh --atuin-file`. Opt-in via the --atuin flag (or ATUIN=1).
+if [ "${ATUIN:-0}" = 1 ]; then
+    if ! command -v atuin > /dev/null 2>&1; then
+        echo "demo.sh: ATUIN=1 but no atuin on PATH — continuing without it" >&2
     else
-        echo "demo.sh: warning: no sha256 asset for atuin v$ver — skipping verification" >&2
+        echo "demo.sh: dumping atuin history (reads and decrypts your store)" >&2
+        if atuin history list -r false -f '{time}|{directory}|{duration}|{exit}|{command}' --print0 > "$stage/atuin-history.dump" 2> "$stage/atuin-err"; then
+            n=$(tr -cd '\0' < "$stage/atuin-history.dump" | wc -c)
+            if [ "$n" -gt 0 ]; then
+                printf 'COPY atuin-history.dump /root/.atuin-history.dump\n' >> "$stage/Dockerfile"
+                echo "demo.sh: dumped $n atuin record(s)"
+            else
+                rm -f "$stage/atuin-history.dump"
+                echo "demo.sh: atuin store is empty — nothing to import" >&2
+            fi
+        else
+            rm -f "$stage/atuin-history.dump"
+            echo "demo.sh: atuin dump failed (continuing without atuin history):" >&2
+            tail -n 3 "$stage/atuin-err" >&2 2> /dev/null || true
+        fi
+        rm -f "$stage/atuin-err"
     fi
-    tar -xzf "$stage/atuin.tar.gz" -C "$stage"
-    bin="$stage/atuin-$triple/atuin"          # v18+ asset layout
-    [ -f "$bin" ] || bin="$stage/atuin-v$ver-$triple/atuin"   # v17- layout
-    cp "$bin" "$stage/atuin"
-    chmod +x "$stage/atuin"
-    printf 'COPY atuin /usr/local/bin/atuin\n' >> "$stage/Dockerfile"
-    echo "demo.sh: baked atuin v$ver ($triple) into the image"
 fi
 
-echo "demo.sh: building image (kavkash via curl|dash, $hist_count history file(s) copied in)"
+echo "demo.sh: building image (kavkash via curl|dash, $hist_count shell history file(s) copied in; takes 1–2 minutes)"
 if ! docker build -q -t "$IMAGE" "$stage"; then
     trap - EXIT
     echo "demo.sh: image build failed — context left at $stage for debugging" >&2
@@ -201,13 +186,10 @@ fi
 # --- run: daemon container; attach shells with docker exec --------------
 mounts=""
 [ "$PERSIST" = 1 ] && mounts="-v kavkash-demo-data:/root/.local/share/kavkash"
-docker run --rm -d --name "$NAME" $mounts $atuin_mounts "$IMAGE"
-
-if [ -n "$atuin_mounts" ]; then
-    echo "atuin: store mounted read-only at /root/.local/share/atuin/history.db (key stays on the host)"
-fi
+docker run --rm -d --name "$NAME" $mounts "$IMAGE"
 
 echo "container '$NAME' is running (kavkash daemon, your history imported from the image)."
+[ -n "$host_tz" ] && echo "container timezone: $host_tz"
 echo "  docker exec -it $NAME bash    # or: fish / zsh"
 echo "stop:  docker stop $NAME"
 echo "rebuild with fresh history:  ./demo.sh   (re-copies + rebuilds)"
