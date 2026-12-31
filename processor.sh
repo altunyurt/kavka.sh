@@ -16,7 +16,8 @@ _SCRIPT_DIR=$(dirname -- "$(realpath -- "$0")")
 #                           BEFORE the LIMIT. cwd matches the dir +
 #                           subtree; "/" is a no-op. action=search: query
 #                           is an anchored prefix filter; action=rank:
-#                           query only reorders (exact match first).
+#                           query only reorders (prefix, whole word,
+#                           substring, then newest-first).
 # Rows carry raw command text — multi-line commands pass through intact;
 # only 0x1E/0x1F (sqlite3 -ascii hazards) and \r are stripped. NUL
 # framing is safe: command text can never contain NUL.
@@ -156,10 +157,9 @@ case "$TYPE" in
         # Query: newest `count` DISTINCT commands matching the scope at
         # `offset`, NUL-framed rows. search: QUERY is an anchored prefix
         # filter (the picker sends it empty and fzf filters client-side);
-        # rank: QUERY only reorders — the row whose command equals QUERY
-        # (NOCASE, so ASCII case variants promote too) moves to the top,
-        # everything else keeps newest-first. cwd/session scope applies
-        # BEFORE the LIMIT.
+        # rank: QUERY only reorders (NOCASE): prefix matches first, then
+        # whole-word, then substring, then everything else; newest-first
+        # inside each tier. cwd/session scope applies BEFORE the LIMIT.
         action="$1"
         query="$2"
         count="$3"
@@ -192,7 +192,9 @@ case "$TYPE" in
         order=""
         if [ "$action" = "rank" ] && [ -n "$query" ]; then
             q=$(kav_sql_quote "$query")
-            order="(h.command = '$q' COLLATE NOCASE) DESC, "
+            order="(substr(h.command,1,length('$q')) = '$q' COLLATE NOCASE) DESC, "
+            order="${order}(instr(' '||lower(h.command)||' ', ' '||lower('$q')||' ') > 0) DESC, "
+            order="${order}(instr(lower(h.command), lower('$q')) > 0) DESC, "
         fi
         # Dedup: the self-join picks each distinct command's newest row
         # (MAX(id)) within the scope, so the payload carries that last

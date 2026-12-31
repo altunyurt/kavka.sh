@@ -4,8 +4,9 @@
 #                                query.sh for the whole distinct set;
 #                                target of reload-sync (start + every
 #                                scope switch) and the per-keystroke
-#                                change:reload. QUERY ranks the exact
-#                                match first (empty = newest-first).
+#                                change:reload. QUERY ranks prefix >
+#                                whole-word > substring (empty =
+#                                newest-first, newest-first inside tiers).
 #                                CWD/SESSION come from SCOPE_FILE (two
 #                                lines; missing = global).
 #   switch SCOPE_FILE CWD SESSION PROMPT COUNT

@@ -3,8 +3,9 @@
 # back-end. Asks the daemon for the newest COUNT DISTINCT commands
 # starting at OFFSET (COUNT=0 = all — no LIMIT), one row per unique
 # command, newest first. ACTION=search: QUERY is an anchored prefix
-# filter; ACTION=rank: QUERY only reorders — the exact match moves to
-# the top, everything else keeps newest-first (fzf filters client-side).
+# filter; ACTION=rank: QUERY only reorders — prefix, whole-word,
+# then substring matches first, newest-first inside each tier (fzf
+# filters client-side).
 # CWD/SESSION = server-side scope (cwd matches the dir + subtree; empty
 # = global). Output: NUL-separated rows: "dur ✓/✗ age\x1fcommand\x1fid"
 # — uniform \x1f field separator, metadata first (fzf shows fields 1+2,

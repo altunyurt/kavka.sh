@@ -57,8 +57,8 @@ _hist_picker() {
     # "dur ✓/✗ age\x1fcommand\x1fid" (see picker.sh) — --with-nth 1,2
     # shows the metadata + command, --nth 2 matches only the command,
     # --accept-nth 2 returns it verbatim. Sorting stays OFF (--no-sort):
-    # the list order is the server's — newest first, with the row exactly
-    # equal to the query promoted to the top by the `rank` query.
+    # the list order is the server's — newest first, with
+    # prefix/whole-word/substring matches promoted to the top by `rank`.
     # change:reload re-ranks on every keystroke (async; fzf still filters
     # in memory, so fuzzy matching is untouched). change:first — typing
     # resets the highlight to the topmost match;

@@ -162,7 +162,7 @@ ns_send W "under_score" "$PWD" 2000000000000000005 "s1"
 sleep 0.2
 t_eq "under_score" "$(q_rows 10 'under_s')" "underscore is not a wildcard"
 
-# --- Q: rank — exact match first, each group newest-first, no filter ---
+# --- Q: rank — tiers (prefix/word/substring/fuzzy), newest-first, no filter ---
 ns_send W "rankbeta" "$PWD" 4000000000000000001 "s1"
 sleep 0.1
 ns_send W "rankbeta --short" "$PWD" 4000000000000000002 "s1"
@@ -171,21 +171,41 @@ ns_send W "rankbeta --long" "$PWD" 4000000000000000003 "s1"
 sleep 0.1
 ns_send W "rank gamma" "$PWD" 4000000000000000004 "s1"
 sleep 0.2
-t_begin "Q: rank promotes the exact match above newer fuzzy rows"
+t_begin "Q: rank promotes prefix matches above newer non-matching rows"
 rows=$(q_rows 10 rankbeta '' '' '' '' rank)
-t_eq "rankbeta" "$(printf '%s\n' "$rows" | sed -n '1p')" "exact match is first"
-t_begin "Q: rank keeps the rest newest-first"
-# rank does not filter: the fuzzy group is the whole remaining set in
-# date order (fzf filters client-side).
-t_eq "rank gamma" "$(printf '%s\n' "$rows" | sed -n '2p')" "newest non-exact row is second"
-t_eq "rankbeta --long" "$(printf '%s\n' "$rows" | sed -n '3p')" "next row is newest rankbeta fuzzy"
-t_eq "rankbeta --short" "$(printf '%s\n' "$rows" | sed -n '4p')" "older fuzzy row is fourth"
+t_eq "rankbeta --long" "$(printf '%s\n' "$rows" | sed -n '1p')" "newest prefix row is first"
+t_begin "Q: rank keeps newest-first inside a tier"
+t_eq "rankbeta --short" "$(printf '%s\n' "$rows" | sed -n '2p')" "older prefix row is second"
+t_eq "rankbeta" "$(printf '%s\n' "$rows" | sed -n '3p')" "oldest prefix row is third"
+t_begin "Q: rank puts non-matching rows after every tier"
+t_eq "rank gamma" "$(printf '%s\n' "$rows" | sed -n '4p')" "newest non-matching row is fourth"
 t_begin "Q: rank does not filter (fuzzy rows still present)"
 t_eq "3" "$(printf '%s\n' "$rows" | grep -c rankbeta)" "rank returns prefix AND non-prefix matches"
 t_begin "Q: rank is case-insensitive"
-t_eq "rankbeta" "$(q_rows 10 RANKBETA '' '' '' '' rank | sed -n '1p')" "NOCASE promotion"
+t_eq "rankbeta --long" "$(q_rows 10 RANKBETA '' '' '' '' rank | sed -n '1p')" "NOCASE promotion"
 t_begin "Q: rank with empty query is plain newest-first"
 t_eq "rank gamma" "$(q_rows 10 '' '' '' '' '' rank | sed -n '1p')" "no promotion without a query"
+
+# --- Q: rank tiers — prefix > whole word > substring > rest, newest-first ---
+ns_send W "xtqy" "$PWD" 5000000000000000001 "s1"
+sleep 0.1
+ns_send W "aa tq bb" "$PWD" 5000000000000000002 "s1"
+sleep 0.1
+ns_send W "tq lead" "$PWD" 5000000000000000003 "s1"
+sleep 0.1
+ns_send W "xx t q yy" "$PWD" 5000000000000000004 "s1"
+sleep 0.2
+t_begin "Q: rank tier 1 — prefix match first"
+rows=$(q_rows 4 tq '' '' '' '' rank)
+t_eq "tq lead" "$(printf '%s\n' "$rows" | sed -n '1p')" "prefix beats newer word/substring rows"
+t_begin "Q: rank tier 2 — whole word second"
+t_eq "aa tq bb" "$(printf '%s\n' "$rows" | sed -n '2p')" "whole word beats substring"
+t_begin "Q: rank tier 3 — substring third"
+t_eq "xtqy" "$(printf '%s\n' "$rows" | sed -n '3p')" "substring beats fuzzy-only row"
+t_begin "Q: rank tier 4 — remaining (fuzzy) rows last"
+t_eq "xx t q yy" "$(printf '%s\n' "$rows" | sed -n '4p')" "fuzzy-only row after substrings"
+t_begin "Q: rank tiers are case-insensitive"
+t_eq "tq lead" "$(q_rows 4 TQ '' '' '' '' rank | sed -n '1p')" "uppercase query still promotes prefix"
 
 # --- Q: scope ---
 t_begin "Q: cwd scope matches dir + subtree"
